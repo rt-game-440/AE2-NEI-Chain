@@ -67,19 +67,54 @@ public class ChainAwareTerminalOverlayHandler implements IOverlayHandler {
 
     @Override
     public boolean canCraft(GuiContainer firstGui, IRecipeHandler handler, int recipeIndex) {
+        // 异常若穿出，会杀死 NEI 的合成链线程，之后所有界面的合成链都失效到重启为止
+        try {
+            return checkCraftable(firstGui, handler, recipeIndex);
+        } catch (Exception | LinkageError e) {
+            DebugLog.error("检查配方能否合成时出错", e);
+            return false;
+        }
+    }
+
+    private boolean checkCraftable(GuiContainer firstGui, IRecipeHandler handler, int recipeIndex) {
         if (!ClientState.serverSupported || !MeInventory.isCraftingTerminal(firstGui)) return false;
         final List<PositionedStack> ingredients = handler.getIngredientStacks(recipeIndex);
         if (ingredients == null || ingredients.isEmpty()) return false;
         // getInventoryItems 已被 Mixin 扩展为“背包 + ME 网络”
         final List<ItemStack> inventory = AutoCraftingManager.getInventoryItems(firstGui).values();
-        for (ItemOverlayState state : NEIClientUtils.presenceOverlay(ingredients, inventory)) {
-            if (!state.isPresent()) return false;
+        return hasAllIngredients(ingredients, inventory);
+    }
+
+    /**
+     * 每个材料格消耗 1 个匹配物品。不用 NEIClientUtils.presenceOverlay(List, List)：旧版 NEI（如 2.8.130）没有这个方法。
+     * 会改动 inventory 里的数量。
+     */
+    private static boolean hasAllIngredients(List<PositionedStack> ingredients, List<ItemStack> inventory) {
+        for (PositionedStack ingredient : ingredients) {
+            boolean found = false;
+            for (ItemStack stack : inventory) {
+                if (stack.stackSize > 0 && ingredient.contains(stack)) {
+                    stack.stackSize--;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
         }
         return true;
     }
 
     @Override
     public boolean craft(GuiContainer firstGui, IRecipeHandler handler, int recipeIndex, int multiplier) {
+        try {
+            return requestCraft(firstGui, handler, recipeIndex, multiplier);
+        } catch (Exception | LinkageError e) {
+            DebugLog.error("发送合成请求时出错", e);
+            return false;
+        }
+    }
+
+    private boolean requestCraft(GuiContainer firstGui, IRecipeHandler handler, int recipeIndex, int multiplier) {
         if (!ClientState.serverSupported || multiplier <= 0) return false;
         final NBTTagCompound recipe = packIngredients(handler.getIngredientStacks(recipeIndex));
         if (recipe == null) return false;

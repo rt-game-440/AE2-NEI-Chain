@@ -24,6 +24,7 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance().bus().register(ChainTestRunner.INSTANCE);
         FMLCommonHandler.instance().bus().register(AutoTest.INSTANCE);
         FMLCommonHandler.instance().bus().register(ChainSession.INSTANCE);
+        FMLCommonHandler.instance().bus().register(MeInventory.INSTANCE);
     }
 
     @SubscribeEvent
