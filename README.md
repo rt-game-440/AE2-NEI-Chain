@@ -55,7 +55,12 @@ pwsh scripts/autotest.ps1
 
 ## 已测试环境
 
-GTNH 2.9.0（NEI 2.8.171-GTNH、AE2 rv3-beta-1095-GTNH、NotEnoughEnergistics 1.7.50、WirelessCraftingTerminal 1.12.17）。无线合成终端与 ME 合成终端走同一代码路径，但尚未做游戏内端到端测试。
+同一个 jar 在以下两套环境通过游戏内自动验收：
+
+- GTNH 2.9.0（NEI 2.8.171-GTNH、AE2 rv3-beta-1095-GTNH、NotEnoughEnergistics 1.7.50、WirelessCraftingTerminal 1.12.17）；
+- GTNH 2.9.0-beta-3（NEI 2.8.130-GTNH、AE2 rv3-beta-1050-GTNH、NotEnoughEnergistics 1.7.41）。对其他实例跑验收：`pwsh scripts/autotest.ps1 -Instance <实例目录> -SkipBuild`。
+
+无线合成终端与 ME 合成终端走同一代码路径，但尚未做游戏内端到端测试。
 
 ## 许可证
 
