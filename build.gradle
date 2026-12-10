@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.github.ae2neichain'
-version = '1.1.0'
+version = '1.1.1'
 base.archivesName = 'ae2neichain'
 java.toolchain.languageVersion = JavaLanguageVersion.of(8)
 
@@ -24,6 +24,7 @@ def modJar = { String prefix ->
 dependencies {
     compileOnly files(
         modJar('NotEnoughItems-'),
+        modJar('NotEnoughEnergistics-'),
         modJar('CodeChickenCore-'),
         modJar('appliedenergistics2-'),
         modJar('+unimixins-all-'),
