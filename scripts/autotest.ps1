@@ -8,8 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$Required = 'WOOD', 'GT_ME' # 必须通过的场景
-$Known = 'GT_INV' # 已知失败（issue #4），只报告结果；修复后移到 $Required
+$Required = 'WOOD', 'GT_ME', 'GT_INV', 'GT_BREAK', 'GT_FULL' # 与 TestScenario 的枚举项一致
 $missing = $Required
 $instanceName = Split-Path -Leaf $Instance
 $logDir = Join-Path $Instance '.minecraft/logs/ae2neichain'
@@ -45,10 +44,6 @@ if ($log) {
     # 聊天栏汇总的“完成”条数不能少于必须通过的场景数
     $missing = @($Required | Where-Object { -not (Select-String -Path $log.FullName -Pattern "AUTOTEST RESULT PASS $_ " -Quiet) })
     $summaries = @(Select-String -Path $log.FullName -Pattern 'CHAINSUMMARY \[合成链\] 完成').Count
-    foreach ($name in $Known) {
-        $state = if (Select-String -Path $log.FullName -Pattern "AUTOTEST RESULT PASS $name " -Quiet) { '通过（可移出已知失败）' } else { '未通过（已知问题）' }
-        "---- $name : $state"
-    }
 }
 if ($missing.Count -eq 0 -and $summaries -ge $Required.Count) { "==== 结果: PASS"; exit 0 }
 "==== 结果: FAIL（未通过: $($missing -join ', ')，完成汇总 $summaries）"

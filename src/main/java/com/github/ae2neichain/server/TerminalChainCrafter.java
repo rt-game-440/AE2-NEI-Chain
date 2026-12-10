@@ -174,70 +174,68 @@ public final class TerminalChainCrafter {
         if (expected == null) throw new CraftException("recipe has no result");
 
         // 3. 从 ME（其次背包）填格
-        final IItemList<IAEItemStack> all = storage.getStorageList();
-        for (int x = 0; x < 9; x++) {
-            if (perms[x] == null) continue;
-            ItemStack got = Platform.extractItemsByRecipe(
-                    energy,
-                    src,
-                    storage,
-                    player.worldObj,
-                    recipe,
-                    expected,
-                    testInv,
-                    perms[x][0],
-                    x,
-                    all,
-                    Actionable.MODULATE,
-                    null);
-            if (got == null) got = extractExact(perms[x], storage, energy, src);
-            if (got == null) got = extractFromPlayer(player, perms[x]);
-            if (got == null) {
-                returnMatrix(player, matrix, storage, energy, src);
-                con.onCraftMatrixChanged(matrix);
-                con.detectAndSendChanges();
-                throw new CraftException("missing ingredients");
-            }
-            matrix.setInventorySlotContents(x, got);
-        }
-        con.onCraftMatrixChanged(matrix);
+        final Grid3x3 filler = new Grid3x3(player, matrix, storage, energy, src, recipe, expected, testInv, perms);
+        // 产物等借来的工具归位后再发放，否则会占掉工具腾出的槽位
+        final List<ItemStack> outputs = new ArrayList<>();
+        try {
+            if (!filler.fillEmpty()) throw new CraftException("missing ingredients");
+            con.onCraftMatrixChanged(matrix);
 
-        final ItemStack result = output.getStack();
-        if (result == null || !Platform.isSameItemPrecise(result, expected)) {
-            returnMatrix(player, matrix, storage, energy, src);
+            final ItemStack result = output.getStack();
+            if (result == null || !Platform.isSameItemPrecise(result, expected)) {
+                throw new CraftException("result mismatch");
+            }
+
+            // 4. 复用 AE2 终端自身的合成逻辑（会自动从 ME 补料、处理容器物品）。
+            // 与 AE2 Shift 合成一样外层循环：craftItem 每次补料后可能提前返回。
+            final int perCraft = Math.max(1, result.stackSize);
+            int craftedTimes = 0;
+            while (craftedTimes < times) {
+                ItemStack current = output.getStack();
+                if (current == null || !Platform.isSameItemPrecise(current, expected)) {
+                    // 工具中途用坏等原因导致空格：补上备用的再继续
+                    if (!filler.fillEmpty()) break;
+                    con.onCraftMatrixChanged(matrix);
+                    current = output.getStack();
+                    if (current == null || !Platform.isSameItemPrecise(current, expected)) break;
+                }
+                final ItemStack request = result.copy();
+                request.stackSize = perCraft * (times - craftedTimes);
+                final ItemStack crafted = (ItemStack) craftItem()
+                        .invoke(output, player, request, storage, filler.all);
+                if (crafted == null || crafted.stackSize <= 0) break;
+                craftedTimes += Math.max(1, crafted.stackSize / perCraft);
+                job.crafted = craftedTimes;
+                outputs.add(crafted);
+            }
+        } finally {
+            // 5. 无论成败：清空合成格（工具还回背包，其余存回 ME），再发放产物
+            filler.clear();
+            for (ItemStack crafted : outputs) {
+                if (msg.toPlayer) job.toPlayer += giveToPlayer(player, crafted);
+                if (crafted.stackSize > 0) storeOrGive(player, crafted, storage, energy, src);
+            }
             con.onCraftMatrixChanged(matrix);
             con.detectAndSendChanges();
-            throw new CraftException("result mismatch");
         }
-
-        // 4. 复用 AE2 终端自身的合成逻辑（会自动从 ME 补料、处理容器物品）。
-        // 与 AE2 Shift 合成一样外层循环：craftItem 每次补料后可能提前返回。
-        final int perCraft = Math.max(1, result.stackSize);
-        int craftedTimes = 0;
-        while (craftedTimes < times) {
-            final ItemStack current = output.getStack();
-            if (current == null || !Platform.isSameItemPrecise(current, expected)) break;
-            final ItemStack request = result.copy();
-            request.stackSize = perCraft * (times - craftedTimes);
-            final ItemStack crafted = (ItemStack) craftItem().invoke(output, player, request, storage, all);
-            if (crafted == null || crafted.stackSize <= 0) break;
-            craftedTimes += Math.max(1, crafted.stackSize / perCraft);
-            job.crafted = craftedTimes;
-            if (msg.toPlayer) job.toPlayer += giveToPlayer(player, crafted);
-            if (crafted.stackSize > 0) storeOrGive(player, crafted, storage, energy, src);
-        }
-
-        // 5. 合成格残留存回 ME
-        returnMatrix(player, matrix, storage, energy, src);
-        con.onCraftMatrixChanged(matrix);
-        con.detectAndSendChanges();
     }
 
     /** 尽量放进玩家背包，返回放入数量；stack.stackSize 变为剩余数量。 */
     private static int giveToPlayer(EntityPlayerMP player, ItemStack stack) {
         final int before = stack.stackSize;
-        player.inventory.addItemStackToInventory(stack);
+        addToInventory(player, stack);
         return before - Math.max(0, stack.stackSize);
+    }
+
+    /** 放进背包，放不下的留在 stack 里。原版在创造模式下会把放不下的部分直接销毁，这里避开。 */
+    private static void addToInventory(EntityPlayerMP player, ItemStack stack) {
+        final boolean creative = player.capabilities.isCreativeMode;
+        player.capabilities.isCreativeMode = false;
+        try {
+            player.inventory.addItemStackToInventory(stack);
+        } finally {
+            player.capabilities.isCreativeMode = creative;
+        }
     }
 
     private static SlotCraftingTerm findOutputSlot(Container con) {
@@ -292,18 +290,110 @@ public final class TerminalChainCrafter {
         return null;
     }
 
-    private static ItemStack extractFromPlayer(EntityPlayerMP player, ItemStack[] candidates) {
-        final ItemStack[] inv = player.inventory.mainInventory;
-        for (ItemStack candidate : candidates) {
-            for (int i = 0; i < inv.length; i++) {
-                final ItemStack s = inv[i];
-                if (s != null && OreDictionary.itemMatches(candidate, s, false)
-                        && ItemStack.areItemStackTagsEqual(candidate, s)) {
+    /** 一次请求内的合成格填料器，记住哪些格子里是从背包借来的工具。 */
+    private static final class Grid3x3 {
+
+        private final EntityPlayerMP player;
+        private final IInventory matrix;
+        private final IMEMonitor<IAEItemStack> storage;
+        private final IEnergyGrid energy;
+        private final BaseActionSource src;
+        private final IRecipe recipe;
+        private final ItemStack expected;
+        private final InventoryCrafting testInv;
+        private final ItemStack[][] perms;
+        final IItemList<IAEItemStack> all;
+        /** 合成格里工具原来所在的背包槽位，-1 表示该格不是背包工具。 */
+        private final int[] home = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+
+        Grid3x3(EntityPlayerMP player, IInventory matrix, IMEMonitor<IAEItemStack> storage, IEnergyGrid energy,
+                BaseActionSource src, IRecipe recipe, ItemStack expected, InventoryCrafting testInv,
+                ItemStack[][] perms) {
+            this.player = player;
+            this.matrix = matrix;
+            this.storage = storage;
+            this.energy = energy;
+            this.src = src;
+            this.recipe = recipe;
+            this.expected = expected;
+            this.testInv = testInv;
+            this.perms = perms;
+            this.all = storage.getStorageList();
+        }
+
+        /** 填满配方需要但目前为空的格子；有任何一格取不到材料则返回 false。 */
+        boolean fillEmpty() {
+            for (int x = 0; x < 9; x++) {
+                if (perms[x] == null || matrix.getStackInSlot(x) != null) continue;
+                ItemStack got = Platform.extractItemsByRecipe(
+                        energy,
+                        src,
+                        storage,
+                        player.worldObj,
+                        recipe,
+                        expected,
+                        testInv,
+                        perms[x][0],
+                        x,
+                        all,
+                        Actionable.MODULATE,
+                        null);
+                if (got == null) got = extractExact(perms[x], storage, energy, src);
+                home[x] = -1;
+                if (got == null) got = extractFromPlayer(x);
+                if (got == null) return false;
+                matrix.setInventorySlotContents(x, got);
+            }
+            return true;
+        }
+
+        private ItemStack extractFromPlayer(int x) {
+            final ItemStack[] inv = player.inventory.mainInventory;
+            for (ItemStack candidate : perms[x]) {
+                for (int i = 0; i < inv.length; i++) {
+                    final ItemStack s = inv[i];
+                    if (s == null || !OreDictionary.itemMatches(candidate, s, false)) continue;
+                    // 工具的材质、耐久记在 NBT 里，只要配方认它就行；其它物品仍要求 NBT 一致
+                    final boolean tool = s.getItem().hasContainerItem(s);
+                    if (!ItemStack.areItemStackTagsEqual(candidate, s) && !(tool && recipeAccepts(x, s))) continue;
+                    if (tool) home[x] = i;
                     return player.inventory.decrStackSize(i, 1);
                 }
             }
+            return null;
         }
-        return null;
+
+        private boolean recipeAccepts(int x, ItemStack stack) {
+            final ItemStack template = testInv.getStackInSlot(x);
+            final ItemStack probe = stack.copy();
+            probe.stackSize = 1;
+            testInv.setInventorySlotContents(x, probe);
+            try {
+                if (!recipe.matches(testInv, player.worldObj)) return false;
+                final ItemStack result = recipe.getCraftingResult(testInv);
+                return result != null && Platform.isSameItemPrecise(result, expected);
+            } finally {
+                testInv.setInventorySlotContents(x, template);
+            }
+        }
+
+        /** 清空合成格：背包工具放回原槽位（被占则放别处），其余存回 ME。 */
+        void clear() {
+            // 先归还工具，免得其它残留（ME 满时会落进背包）占掉原槽位
+            for (int x = 0; x < home.length; x++) {
+                final ItemStack s = matrix.getStackInSlot(x);
+                if (s == null || home[x] < 0) continue;
+                matrix.setInventorySlotContents(x, null);
+                if (player.inventory.mainInventory[home[x]] == null) {
+                    player.inventory.setInventorySlotContents(home[x], s);
+                } else {
+                    addToInventory(player, s);
+                    if (s.stackSize > 0) storeOrGive(player, s, storage, energy, src);
+                }
+                home[x] = -1;
+            }
+            returnMatrix(player, matrix, storage, energy, src);
+        }
     }
 
     private static void returnMatrix(EntityPlayerMP player, IInventory matrix, IMEMonitor<IAEItemStack> storage,
@@ -326,9 +416,8 @@ public final class TerminalChainCrafter {
             final IAEItemStack notInserted = Platform.poweredInsert(energy, storage, ae, src);
             left = notInserted == null ? null : notInserted.getItemStack();
         }
-        if (left != null && left.stackSize > 0 && !player.inventory.addItemStackToInventory(left)
-                && left.stackSize > 0) {
-            player.dropPlayerItemWithRandomChoice(left, false);
-        }
+        if (left == null || left.stackSize <= 0) return;
+        addToInventory(player, left);
+        if (left.stackSize > 0) player.dropPlayerItemWithRandomChoice(left, false);
     }
 }

@@ -129,9 +129,18 @@ public class DebugCommand extends CommandBase {
             inject(storage, new ItemStack(Blocks.log, 64, 0));
         } else {
             inject(storage, new ItemStack(Items.iron_ingot, 64));
+            if (scenario == TestScenario.GT_BREAK) {
+                player.inventory.addItemStackToInventory(TestScenario.wornTool(TestScenario.HARD_HAMMER, 2));
+            }
             for (int id : new int[] { TestScenario.HARD_HAMMER, TestScenario.FILE, TestScenario.SAW }) {
                 if (scenario == TestScenario.GT_ME) inject(storage, TestScenario.gtTool(id));
                 else player.inventory.addItemStackToInventory(TestScenario.gtTool(id));
+            }
+        }
+        if (scenario == TestScenario.GT_FULL) {
+            final ItemStack[] inv = player.inventory.mainInventory;
+            for (int i = 0; i < inv.length; i++) {
+                if (inv[i] == null) inv[i] = new ItemStack(Blocks.dirt, 64);
             }
         }
         player.inventoryContainer.detectAndSendChanges();
@@ -193,7 +202,7 @@ public class DebugCommand extends CommandBase {
 
         // 面朝终端
         player.playerNetServerHandler.setPlayerLocation(px + 0.5, py, pz + 0.5, -90f, 0f);
-        say(player, "已搭建 ME 网络，控制器位于 " + cx + "," + cy + "," + cz + "");
+        say(player, "已搭建 ME 网络，控制器位于 " + cx + "," + cy + "," + cz);
 
     }
 
@@ -260,7 +269,7 @@ public class DebugCommand extends CommandBase {
         return n;
     }
 
-    /** 自测判定：最终产物进背包、中间产物不进背包、材料确有消耗、没有失败的请求；GT 场景下三把工具都还在。 */
+    /** 自测判定：最终产物进背包、中间产物不进背包、材料确有消耗、没有失败的请求；GT 场景下三把工具都还在原来的地方（ME，或原背包槽位）。 */
     private static void judge(ICommandSender sender, TestScenario scenario) {
         final IMEMonitor<IAEItemStack> storage = storage();
         if (storage == null) {
@@ -282,24 +291,46 @@ public class DebugCommand extends CommandBase {
             final long logs = count(storage, new ItemStack(Blocks.log, 1, 0));
             final long sticks = countInv(sender, new ItemStack(Items.stick));
             final long planks = countInv(sender, new ItemStack(Blocks.planks, 1, 0));
-            pass = sticks >= 16 && planks == 0 && logs < 64;
+            pass = sticks >= 16 && planks == 0 && logs < 64 && requests <= 4;
             detail = "invStick=" + sticks + " invPlanks=" + planks + " log=" + logs;
         } else {
             final long plates = countOre(sender, "plateIron");
             final long screws = countOre(sender, "screwIron");
             final long middle = countOre(sender, "stickIron") + countOre(sender, "boltIron");
             final long ingots = count(storage, new ItemStack(Items.iron_ingot));
-            final StringBuilder tools = new StringBuilder();
-            int toolCount = 0;
+            long mePlates = 0;
+            long meScrews = 0;
+            final StringBuilder meTools = new StringBuilder();
             for (IAEItemStack ais : storage.getStorageList()) {
-                toolCount += describeTool(tools, "ME", ais.getItemStack());
+                final ItemStack s = ais.getItemStack();
+                if (hasOre(s, "plateIron")) mePlates += ais.getStackSize();
+                if (hasOre(s, "screwIron")) meScrews += ais.getStackSize();
+                if (isTool(s)) meTools.append(describeTool(s)).append("; ");
             }
-            for (ItemStack s : ((EntityPlayer) sender).inventory.mainInventory) {
-                toolCount += describeTool(tools, "背包", s);
+            final StringBuilder bagTools = new StringBuilder();
+            final StringBuilder bagSlots = new StringBuilder();
+            final ItemStack[] inv = ((EntityPlayer) sender).inventory.mainInventory;
+            for (int i = 0; i < inv.length; i++) {
+                if (inv[i] == null || !isTool(inv[i])) continue;
+                bagTools.append('@').append(i).append(' ').append(describeTool(inv[i])).append("; ");
+                bagSlots.append(i).append('=').append(inv[i].getItemDamage()).append(' ');
             }
-            pass = plates >= 4 && screws >= 8 && middle == 0 && ingots < 64 && toolCount == 3;
-            detail = "invPlate=" + plates + " invScrew=" + screws + " invMiddle=" + middle + " ingot=" + ingots
-                    + " tools=[" + tools + "]";
+            final boolean toolsKept;
+            if (scenario == TestScenario.GT_ME) {
+                toolsKept = bagSlots.length() == 0 && meTools.toString().split(";").length == 4;
+            } else {
+                // 工具应回到原槽位；GT_BREAK 里 0 号槽的锤子用坏消失，剩下备用锤和另两把
+                final int first = scenario == TestScenario.GT_BREAK ? 1 : 0;
+                final String expected = first + "=" + TestScenario.HARD_HAMMER + " " + (first + 1) + "="
+                        + TestScenario.FILE + " " + (first + 2) + "=" + TestScenario.SAW + " ";
+                toolsKept = meTools.length() == 0 && expected.equals(bagSlots.toString());
+            }
+            final boolean products = scenario == TestScenario.GT_FULL
+                    ? plates == 0 && screws == 0 && mePlates >= 4 && meScrews >= 8
+                    : plates >= 4 && screws >= 8;
+            pass = products && middle == 0 && ingots < 64 && toolsKept && requests <= 4;
+            detail = "invPlate=" + plates + " invScrew=" + screws + " mePlate=" + mePlates + " meScrew=" + meScrews
+                    + " invMiddle=" + middle + " ingot=" + ingots + " ME工具=[" + meTools + "] 背包工具=[" + bagTools + "]";
         }
         say(
                 sender,
@@ -307,24 +338,26 @@ public class DebugCommand extends CommandBase {
                         + " errors=" + errors + " " + detail);
     }
 
-    private static int describeTool(StringBuilder sb, String where, ItemStack s) {
-        if (s == null || s.getItem() != TestScenario.gtTool(TestScenario.FILE).getItem()) return 0;
-        sb.append(where).append(':').append(s.getItemDamage()).append(" 损耗=")
-                .append(s.hasTagCompound() ? s.getTagCompound().getCompoundTag("GT.ToolStats").getLong("Damage") : -1)
-                .append("; ");
-        return s.stackSize;
+    private static boolean isTool(ItemStack s) {
+        return s.getItem() == TestScenario.gtTool(TestScenario.FILE).getItem();
+    }
+
+    private static String describeTool(ItemStack s) {
+        return s.getItemDamage() + " 损耗="
+                + (s.hasTagCompound() ? s.getTagCompound().getCompoundTag("GT.ToolStats").getLong("Damage") : -1);
+    }
+
+    private static boolean hasOre(ItemStack s, String name) {
+        for (int id : OreDictionary.getOreIDs(s)) {
+            if (name.equals(OreDictionary.getOreName(id))) return true;
+        }
+        return false;
     }
 
     private static long countOre(ICommandSender sender, String name) {
         long n = 0;
         for (ItemStack s : ((EntityPlayer) sender).inventory.mainInventory) {
-            if (s == null) continue;
-            for (int id : OreDictionary.getOreIDs(s)) {
-                if (name.equals(OreDictionary.getOreName(id))) {
-                    n += s.stackSize;
-                    break;
-                }
-            }
+            if (s != null && hasOre(s, name)) n += s.stackSize;
         }
         return n;
     }
