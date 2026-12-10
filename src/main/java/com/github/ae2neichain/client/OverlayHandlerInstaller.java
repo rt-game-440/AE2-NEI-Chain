@@ -4,13 +4,9 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraftforge.client.event.GuiOpenEvent;
 
 import com.github.ae2neichain.debug.DebugLog;
-import com.github.vfyjxf.nee.nei.NEECraftingTerminalHandler;
-import com.github.vfyjxf.nee.nei.NEETerminalOverlayButton;
 
 import codechicken.nei.api.API;
 import codechicken.nei.api.IOverlayHandler;
-import codechicken.nei.recipe.GuiOverlayButton;
-import codechicken.nei.recipe.GuiRecipe;
 import codechicken.nei.recipe.GuiRecipeButton;
 import codechicken.nei.recipe.RecipeInfo;
 import cpw.mods.fml.common.Loader;
@@ -44,22 +40,7 @@ public class OverlayHandlerInstaller {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public void restoreNeeRecipeButton(GuiRecipeButton.UpdateRecipeButtonsEvent.Post event) {
-        if (!Loader.isModLoaded("neenergistics") || !(event.gui instanceof GuiRecipe<?>)) return;
-
-        final GuiContainer terminal = ((GuiRecipe<?>) event.gui).firstGui;
-        if (terminal == null) return;
-
-        final IOverlayHandler registered = event.handlerRef.getOverlayHandler(terminal);
-        if (!(registered instanceof ChainAwareTerminalOverlayHandler)) return;
-
-        final IOverlayHandler delegate = ((ChainAwareTerminalOverlayHandler) registered).delegate;
-        if (!(delegate instanceof NEECraftingTerminalHandler)) return;
-
-        // NEE only installs its click handler when it sees its own overlay handler type.
-        // Our wrapper preserves the ingredient overlay, so restore NEE's button as well.
-        event.buttonList.replaceAll(button -> button.getClass() == GuiOverlayButton.class
-                ? new NEETerminalOverlayButton((GuiOverlayButton) button)
-                : button);
+    public void onRecipeButtons(GuiRecipeButton.UpdateRecipeButtonsEvent.Post event) {
+        if (Loader.isModLoaded("neenergistics")) NeeCompat.restoreOrderButtons(event.buttonList);
     }
 }

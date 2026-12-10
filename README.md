@@ -16,6 +16,7 @@ GTNH 2.7+ 的 NEI 书签「合成链自动合成」原本只支持工作台类 G
 | 问题 | 处理 |
 |---|---|
 | NEE/AE2 的终端 overlay handler 没实现 `transferRecipe/canCraft/craft`，NEI 合成链直接跳过 | 打开终端时把原 handler 包装成 `ChainAwareTerminalOverlayHandler`，保留原有填格/缺料显示，补上这三个方法 |
+| 包装后 NEE 认不出自己的 handler，配方旁的按钮失去 `Ctrl／Alt` 点击下单 | NEI 生成配方按钮时，替 NEE 换回它的下单按钮（`NeeCompat`） |
 | `AutoCraftingManager.getInventoryItems` 只读 GUI 槽位，看不到 ME | Mixin 在返回值里追加终端 ME 视图（`GuiMEMonitorable.repo`） |
 | 产物需要回存 ME | 自定义包 `PacketChainCraft`：服务端主线程填格（同 AE2 NEI 填格逻辑）→ 调 AE2 `SlotCraftingTerm.craftItem` 批量合成 → 产物 `poweredInsert` 回 ME → 残留材料回 ME，tick 末尾回执 |
 
@@ -37,7 +38,7 @@ pwsh scripts/deploy.ps1 -Debug
 pwsh scripts/autotest.ps1
 ```
 
-流程：构建 → 部署（`autoTest=true`）→ 启动实例 → 自动新建创造超平坦世界 `ae2neichain-autotest` → 依次对每个场景执行 `/ae2neichain e2e <场景>`（搭控制器+创造能源+驱动器+合成终端，按场景放入材料，打开终端）→ 用 NEI 合成链 API 执行合成链 → `report final` 判定 → 退出游戏。场景：`WOOD`（原木 → 木板 → 16 木棍）、`GT_ME`（铁锭 → 4 铁板 + 8 铁螺丝，用锤、锉、锯，工具在 ME）、`GT_INV`（同上，工具在背包）、`GT_BREAK`（锤子中途用坏，换备用的继续）、`GT_FULL`（背包除工具外全满）。`e2e` 会清空玩家背包并换掉测试驱动器里的存储元件，只在测试存档里使用。退出码 0 表示全部通过。全程无需鼠标键盘操作。
+流程：构建 → 部署（`autoTest=true`）→ 启动实例 → 自动新建创造超平坦世界 `ae2neichain-autotest` → 依次对每个场景执行 `/ae2neichain e2e <场景>`（搭控制器+创造能源+驱动器+合成终端，按场景放入材料，打开终端）→ 用 NEI 合成链 API 执行合成链 → `report final` 判定 → 退出游戏。场景：`WOOD`（原木 → 木板 → 16 木棍）、`GT_ME`（铁锭 → 4 铁板 + 8 铁螺丝，用锤、锉、锯，工具在 ME）、`GT_INV`（同上，工具在背包）、`GT_BREAK`（锤子中途用坏，换备用的继续）、`GT_FULL`（背包除工具外全满）、`NEE_ORDER`（不跑合成链：网络里放一个木棍样板，打开木棍配方，按住 `Ctrl` 点击配方旁的按钮，应弹出 AE2 下单界面；模拟按键依赖 lwjgl3ify）。`e2e` 会清空玩家背包并换掉测试驱动器里的存储元件，只在测试存档里使用。退出码 0 表示全部通过。全程无需鼠标键盘操作。
 
 日志：`<实例>/.minecraft/logs/ae2neichain/yyyy-MM-dd HH-mm-ss.log`（仅 `debug=true` 时写入）。
 

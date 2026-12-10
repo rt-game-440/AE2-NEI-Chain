@@ -13,6 +13,8 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.MathHelper;
@@ -37,6 +39,7 @@ import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.util.AEColor;
 import appeng.core.sync.GuiBridge;
+import appeng.tile.misc.TileInterface;
 import appeng.tile.storage.TileDrive;
 import appeng.util.Platform;
 import appeng.util.item.AEItemStack;
@@ -119,6 +122,7 @@ public class DebugCommand extends CommandBase {
     /** 换一个空存储元件、清空背包，再放入场景所需的材料和工具。 */
     private void prepare(EntityPlayerMP player, TestScenario scenario) {
         insertEmptyCell(player.worldObj);
+        setStickPattern(player.worldObj, scenario == TestScenario.NEE_ORDER);
         for (int i = 0; i < player.inventory.mainInventory.length; i++) player.inventory.mainInventory[i] = null;
         final IMEMonitor<IAEItemStack> storage = storage();
         if (storage == null) {
@@ -158,6 +162,28 @@ public class DebugCommand extends CommandBase {
             inv.setInventorySlotContents(0, null);
             inv.setInventorySlotContents(0, AEApi.instance().definitions().items().cell64k().maybeStack(1).orNull());
         }
+    }
+
+    /** NEE 只对网络里可下单的物品弹出下单界面：在控制器旁放一个 ME 接口，内含“木板 → 木棍”处理样板。 */
+    private static void setStickPattern(World w, boolean present) {
+        if (!present) {
+            w.setBlockToAir(cx, cy, cz + 1);
+            return;
+        }
+        place(w, cx, cy, cz + 1, AEApi.instance().definitions().blocks().iface().maybeBlock().orNull());
+        final ItemStack pattern = AEApi.instance().definitions().items().encodedPattern().maybeStack(1).orNull();
+        final NBTTagCompound tag = new NBTTagCompound();
+        tag.setTag("in", stackList(new ItemStack(Blocks.planks, 2, 0)));
+        tag.setTag("out", stackList(new ItemStack(Items.stick, 4)));
+        pattern.setTagCompound(tag);
+        ((TileInterface) w.getTileEntity(cx, cy, cz + 1)).getInventoryByName("patterns")
+                .setInventorySlotContents(0, pattern);
+    }
+
+    private static NBTTagList stackList(ItemStack stack) {
+        final NBTTagList list = new NBTTagList();
+        list.appendTag(stack.writeToNBT(new NBTTagCompound()));
+        return list;
     }
 
     private static void say(ICommandSender sender, String msg) {
