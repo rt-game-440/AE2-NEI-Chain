@@ -21,6 +21,8 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void init() {
         MinecraftForge.EVENT_BUS.register(new OverlayHandlerInstaller());
+        MinecraftForge.EVENT_BUS.register(NeeOrderTest.INSTANCE);
+        FMLCommonHandler.instance().bus().register(NeeOrderTest.INSTANCE);
         FMLCommonHandler.instance().bus().register(this);
         FMLCommonHandler.instance().bus().register(ChainTestRunner.INSTANCE);
         FMLCommonHandler.instance().bus().register(AutoTest.INSTANCE);

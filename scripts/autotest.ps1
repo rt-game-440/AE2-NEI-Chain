@@ -8,7 +8,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$Required = 'WOOD', 'GT_ME', 'GT_INV', 'GT_BREAK', 'GT_FULL' # 与 TestScenario 的枚举项一致
+$Chains = 'WOOD', 'GT_ME', 'GT_INV', 'GT_BREAK', 'GT_FULL' # 跑合成链的场景，结束时聊天栏有汇总
+$Required = $Chains + 'NEE_ORDER' # 与 TestScenario 的枚举项一致
 $missing = $Required
 $instanceName = Split-Path -Leaf $Instance
 $logDir = Join-Path $Instance '.minecraft/logs/ae2neichain'
@@ -41,10 +42,10 @@ try {
 if ($log) {
     "---- 调试日志: $($log.FullName)"
     Select-String -Path $log.FullName -Pattern 'AUTOTEST|CHAINTEST|场景|CHAINSUMMARY|REPORT|RECENT|合成请求|包装 overlay|ERROR' | ForEach-Object { $_.Line }
-    # 聊天栏汇总的“完成”条数不能少于必须通过的场景数
+    # 聊天栏汇总的“完成”条数不能少于合成链场景数
     $missing = @($Required | Where-Object { -not (Select-String -Path $log.FullName -Pattern "AUTOTEST RESULT PASS $_ " -Quiet) })
     $summaries = @(Select-String -Path $log.FullName -Pattern 'CHAINSUMMARY \[合成链\] 完成').Count
 }
-if ($missing.Count -eq 0 -and $summaries -ge $Required.Count) { "==== 结果: PASS"; exit 0 }
+if ($missing.Count -eq 0 -and $summaries -ge $Chains.Count) { "==== 结果: PASS"; exit 0 }
 "==== 结果: FAIL（未通过: $($missing -join ', ')，完成汇总 $summaries）"
 exit 1

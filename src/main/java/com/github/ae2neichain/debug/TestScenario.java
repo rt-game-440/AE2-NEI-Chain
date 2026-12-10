@@ -15,14 +15,16 @@ public enum TestScenario {
     /** 同 GT_INV，但第一把锤子只能再用 2 次，背包里另有一把备用。 */
     GT_BREAK,
     /** 同 GT_INV，但背包其余格子全部塞满：工具借出后腾出的格子是仅有的空位，产物只能进 ME。 */
-    GT_FULL;
+    GT_FULL,
+    /** 按住 Ctrl 点击 NEI 配方按钮，向 ME 网络下单（NEE 的功能）。 */
+    NEE_ORDER;
 
     public static final int SAW = 10;
     public static final int HARD_HAMMER = 12;
     public static final int FILE = 18;
 
     public boolean usesTools() {
-        return this != WOOD;
+        return this != WOOD && this != NEE_ORDER;
     }
 
     /** 只剩 uses 次合成耐久的工具（每次合成损耗 400）。 */

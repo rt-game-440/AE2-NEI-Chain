@@ -97,6 +97,10 @@ public final class ChainTestRunner {
 
     private void start(GuiContainer gui) {
         try {
+            if (scenario == TestScenario.NEE_ORDER) {
+                NeeOrderTest.INSTANCE.start();
+                return;
+            }
             final List<BookmarkItem> items = scenario.usesTools() ? toolChain() : woodChain();
             if (items == null) return;
             AutoCraftingManager.runProcessing(RecipeChainMath.of(items, Collections.emptySet()));
