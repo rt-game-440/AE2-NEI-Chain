@@ -8,6 +8,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
+$Required = 'WOOD', 'GT_ME' # 必须通过的场景
+$Known = 'GT_INV' # 已知失败（issue #4），只报告结果；修复后移到 $Required
+$missing = $Required
 $instanceName = Split-Path -Leaf $Instance
 $logDir = Join-Path $Instance '.minecraft/logs/ae2neichain'
 
@@ -21,17 +24,12 @@ $startTime = Get-Date
 Start-Process -FilePath $Prism -ArgumentList '--launch', $instanceName
 "已启动 $instanceName，等待自测结果（最长 $TimeoutMinutes 分钟）..."
 
-$result = $null
 $deadline = $startTime.AddMinutes($TimeoutMinutes)
 $seenGame = $false
 try {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 5
         $log = Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $startTime } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($log) {
-            $line = Select-String -Path $log.FullName -Pattern 'AUTOTEST RESULT' | Select-Object -Last 1
-            if ($line) { $result = $line.Line }
-        }
         $game = Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'GT: New Horizons*' }
         if ($game) { $seenGame = $true }
         if ($seenGame -and -not $game -and (Get-Process javaw -ErrorAction SilentlyContinue).Count -eq 0) { break }
@@ -43,10 +41,15 @@ try {
 
 if ($log) {
     "---- 调试日志: $($log.FullName)"
-    Select-String -Path $log.FullName -Pattern 'AUTOTEST|CHAINTEST|CHAINSUMMARY|REPORT|RECENT|合成请求|包装 overlay|ERROR' | ForEach-Object { $_.Line }
-    # 聊天栏汇总也必须报告“完成”
-    if (-not (Select-String -Path $log.FullName -Pattern 'CHAINSUMMARY \[合成链\] 完成' -Quiet)) { $result = "$result（缺少聊天栏完成汇总）" -replace 'PASS', 'NOSUMMARY' }
+    Select-String -Path $log.FullName -Pattern 'AUTOTEST|CHAINTEST|场景|CHAINSUMMARY|REPORT|RECENT|合成请求|包装 overlay|ERROR' | ForEach-Object { $_.Line }
+    # 聊天栏汇总的“完成”条数不能少于必须通过的场景数
+    $missing = @($Required | Where-Object { -not (Select-String -Path $log.FullName -Pattern "AUTOTEST RESULT PASS $_ " -Quiet) })
+    $summaries = @(Select-String -Path $log.FullName -Pattern 'CHAINSUMMARY \[合成链\] 完成').Count
+    foreach ($name in $Known) {
+        $state = if (Select-String -Path $log.FullName -Pattern "AUTOTEST RESULT PASS $name " -Quiet) { '通过（可移出已知失败）' } else { '未通过（已知问题）' }
+        "---- $name : $state"
+    }
 }
-if ($result -and $result -match 'PASS') { "==== 结果: PASS"; exit 0 }
-"==== 结果: FAIL（$result）"
+if ($missing.Count -eq 0 -and $summaries -ge $Required.Count) { "==== 结果: PASS"; exit 0 }
+"==== 结果: FAIL（未通过: $($missing -join ', ')，完成汇总 $summaries）"
 exit 1

@@ -13,5 +13,5 @@ public class CommonProxy {
 
     public void onCraftResult(PacketChainCraftResult msg) {}
 
-    public void onRunChainTest() {}
+    public void onRunChainTest(String scenario) {}
 }

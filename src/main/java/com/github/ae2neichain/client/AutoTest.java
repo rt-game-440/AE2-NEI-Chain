@@ -6,12 +6,13 @@ import net.minecraft.world.WorldType;
 
 import com.github.ae2neichain.ModConfig;
 import com.github.ae2neichain.debug.DebugLog;
+import com.github.ae2neichain.debug.TestScenario;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
- * 全自动验收（debug=true 且 autoTest=true）：主菜单就绪后新建创造超平坦世界 → 执行 /ae2neichain e2e → 等待自测与 report 完成 → 退出游戏。
+ * 全自动验收（debug=true 且 autoTest=true）：主菜单就绪后新建创造超平坦世界 → 逐个场景执行 /ae2neichain e2e → 等待自测与 report 完成 → 退出游戏。
  * 结果写入 logs/ae2neichain 调试日志（AUTOTEST RESULT 行）。
  */
 public final class AutoTest {
@@ -29,6 +30,7 @@ public final class AutoTest {
 
     private Stage stage = Stage.WAIT_MENU;
     private int ticks;
+    private int scenario;
     private volatile boolean reportReceived;
 
     private AutoTest() {}
@@ -69,10 +71,7 @@ public final class AutoTest {
             case WAIT_WORLD:
                 if (mc.thePlayer != null && mc.theWorld != null && ClientState.serverSupported) {
                     if (ticks > 200) {
-                        DebugLog.log("AUTOTEST 进入世界，执行 /ae2neichain e2e");
-                        mc.thePlayer.sendChatMessage("/ae2neichain e2e");
-                        stage = Stage.RUNNING;
-                        ticks = 0;
+                        runScenario(mc);
                     }
                 } else {
                     ticks = 0;
@@ -82,8 +81,12 @@ public final class AutoTest {
             case RUNNING:
                 if (reportReceived) {
                     if (ticks > 60) {
-                        stage = Stage.QUITTING;
-                        ticks = 0;
+                        if (++scenario < TestScenario.values().length) {
+                            runScenario(mc);
+                        } else {
+                            stage = Stage.QUITTING;
+                            ticks = 0;
+                        }
                     }
                 } else if (ticks > 20 * 300) {
                     fail("合成链自测超时");
@@ -99,6 +102,15 @@ public final class AutoTest {
             default:
                 break;
         }
+    }
+
+    private void runScenario(Minecraft mc) {
+        final TestScenario next = TestScenario.values()[scenario];
+        DebugLog.log("AUTOTEST 执行场景 " + next);
+        reportReceived = false;
+        mc.thePlayer.sendChatMessage("/ae2neichain e2e " + next);
+        stage = Stage.RUNNING;
+        ticks = 0;
     }
 
     private void fail(String reason) {

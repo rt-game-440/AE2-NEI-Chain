@@ -18,6 +18,7 @@ import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.oredict.OreDictionary;
 
 import com.github.ae2neichain.network.ChainNetwork;
 import com.github.ae2neichain.network.PacketRunChainTest;
@@ -46,10 +47,10 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 /**
  * 调试命令（仅 debug=true 时注册）：
  * <ul>
- * <li>setup：在玩家东侧搭建 控制器 + 创造能源 + ME 驱动器(64k) + 合成终端，并存入 64 原木</li>
+ * <li>setup：在玩家东侧搭建 控制器 + 创造能源 + ME 驱动器(64k) + 合成终端（空存储元件）</li>
  * <li>open：为玩家打开该合成终端</li>
- * <li>e2e：setup（若未搭建）→ 通知客户端自测 → 打开终端</li>
- * <li>report：输出 ME 中原木/木板/木棍数量与最近的合成记录</li>
+ * <li>e2e [场景]：setup（若未搭建）→ 重置库存 → 通知客户端自测 → 打开终端</li>
+ * <li>report [final 场景]：输出测试物品数量与最近的合成记录，final 时给出判定</li>
  * </ul>
  */
 public class DebugCommand extends CommandBase {
@@ -68,7 +69,7 @@ public class DebugCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/ae2neichain <setup|open|e2e|report>";
+        return "/ae2neichain <setup|open|e2e [scenario]|report [final scenario]>";
     }
 
     @Override
@@ -81,7 +82,7 @@ public class DebugCommand extends CommandBase {
         if (args.length < 1) throw new WrongUsageException(getCommandUsage(sender));
         final String sub = args[0];
         if ("report".equals(sub)) {
-            if (args.length > 1 && "final".equals(args[1])) judge(sender);
+            if (args.length > 2 && "final".equals(args[1])) judge(sender, TestScenario.valueOf(args[2]));
             report(sender);
             return;
         }
@@ -91,19 +92,62 @@ public class DebugCommand extends CommandBase {
         } else if ("open".equals(sub)) {
             open(player);
         } else if ("e2e".equals(sub)) {
+            final TestScenario scenario = args.length > 1 ? TestScenario.valueOf(args[1]) : TestScenario.WOOD;
             if (dim != player.dimension) setup(player);
-            final EntityPlayerMP p = player;
-            later(80, new Runnable() {
+            // 等网络就绪再按场景重置库存
+            later(60, new Runnable() {
 
                 @Override
                 public void run() {
-                    report(p);
-                    ChainNetwork.sendTo(new PacketRunChainTest(), p);
-                    open(p);
+                    prepare(player, scenario);
+                    later(40, new Runnable() {
+
+                        @Override
+                        public void run() {
+                            report(player);
+                            ChainNetwork.sendTo(new PacketRunChainTest(scenario.name()), player);
+                            open(player);
+                        }
+                    });
                 }
             });
         } else {
             throw new WrongUsageException(getCommandUsage(sender));
+        }
+    }
+
+    /** 换一个空存储元件、清空背包，再放入场景所需的材料和工具。 */
+    private void prepare(EntityPlayerMP player, TestScenario scenario) {
+        insertEmptyCell(player.worldObj);
+        for (int i = 0; i < player.inventory.mainInventory.length; i++) player.inventory.mainInventory[i] = null;
+        final IMEMonitor<IAEItemStack> storage = storage();
+        if (storage == null) {
+            say(player, "FAIL: ME 网络未就绪");
+            return;
+        }
+        if (!scenario.usesTools()) {
+            inject(storage, new ItemStack(Blocks.log, 64, 0));
+        } else {
+            inject(storage, new ItemStack(Items.iron_ingot, 64));
+            for (int id : new int[] { TestScenario.HARD_HAMMER, TestScenario.FILE, TestScenario.SAW }) {
+                if (scenario == TestScenario.GT_ME) inject(storage, TestScenario.gtTool(id));
+                else player.inventory.addItemStackToInventory(TestScenario.gtTool(id));
+            }
+        }
+        player.inventoryContainer.detectAndSendChanges();
+        say(player, "场景 " + scenario + " 库存已就绪");
+    }
+
+    private static void inject(IMEMonitor<IAEItemStack> storage, ItemStack stack) {
+        storage.injectItems(AEItemStack.create(stack), Actionable.MODULATE, new BaseActionSource());
+    }
+
+    private static void insertEmptyCell(World w) {
+        final TileEntity drive = w.getTileEntity(cx + 2, cy, cz);
+        if (drive instanceof TileDrive) {
+            final IInventory inv = ((TileDrive) drive).getInternalInventory();
+            inv.setInventorySlotContents(0, null);
+            inv.setInventorySlotContents(0, AEApi.instance().definitions().items().cell64k().maybeStack(1).orNull());
         }
     }
 
@@ -132,11 +176,7 @@ public class DebugCommand extends CommandBase {
         place(w, cx + 2, cy, cz, blocks.drive().maybeBlock().orNull());
         place(w, cx - 1, cy, cz, blocks.multiPart().maybeBlock().orNull());
 
-        final TileEntity drive = w.getTileEntity(cx + 2, cy, cz);
-        if (drive instanceof TileDrive) {
-            final IInventory inv = ((TileDrive) drive).getInternalInventory();
-            inv.setInventorySlotContents(0, AEApi.instance().definitions().items().cell64k().maybeStack(1).orNull());
-        }
+        insertEmptyCell(w);
 
         final TileEntity bus = w.getTileEntity(cx - 1, cy, cz);
         if (bus instanceof IPartHost) {
@@ -153,24 +193,8 @@ public class DebugCommand extends CommandBase {
 
         // 面朝终端
         player.playerNetServerHandler.setPlayerLocation(px + 0.5, py, pz + 0.5, -90f, 0f);
-        say(player, "已搭建 ME 网络，控制器位于 " + cx + "," + cy + "," + cz + "；2 秒后存入测试材料");
+        say(player, "已搭建 ME 网络，控制器位于 " + cx + "," + cy + "," + cz + "");
 
-        later(40, new Runnable() {
-
-            @Override
-            public void run() {
-                final IMEMonitor<IAEItemStack> storage = storage();
-                if (storage == null) {
-                    say(player, "FAIL: ME 网络未就绪");
-                    return;
-                }
-                storage.injectItems(
-                        AEItemStack.create(new ItemStack(Blocks.log, 64, 0)),
-                        Actionable.MODULATE,
-                        new BaseActionSource());
-                say(player, "已存入 64 原木");
-            }
-        });
     }
 
     private static void place(World w, int x, int y, int z, Block block) {
@@ -236,33 +260,73 @@ public class DebugCommand extends CommandBase {
         return n;
     }
 
-    /** 自测判定：最终产物 16 根木棍进了背包，中间产物木板没有留在背包，且原木确有消耗。 */
-    private static void judge(ICommandSender sender) {
+    /** 自测判定：最终产物进背包、中间产物不进背包、材料确有消耗、没有失败的请求；GT 场景下三把工具都还在。 */
+    private static void judge(ICommandSender sender, TestScenario scenario) {
         final IMEMonitor<IAEItemStack> storage = storage();
         if (storage == null) {
-            say(sender, "AUTOTEST RESULT FAIL 没有测试 ME 网络");
+            say(sender, "AUTOTEST RESULT FAIL " + scenario + " 没有测试 ME 网络");
             return;
         }
-        final long logs = count(storage, new ItemStack(Blocks.log, 1, 0));
-        final long sticks = countInv(sender, new ItemStack(Items.stick));
-        final long planks = countInv(sender, new ItemStack(Blocks.planks, 1, 0));
-        // 木板是中间产物，不能进背包；木棍批量合成，请求数应很少
         int requests = 0;
+        int errors = 0;
         synchronized (TerminalChainCrafter.RECENT) {
-            for (String line : TerminalChainCrafter.RECENT) if (line.startsWith("craft ")) requests++;
+            for (String line : TerminalChainCrafter.RECENT) {
+                if (!line.startsWith("craft ")) continue;
+                requests++;
+                if (!line.contains("error=- ")) errors++;
+            }
         }
-        final boolean pass = sticks >= 16 && planks == 0 && logs < 64 && requests <= 4;
+        final boolean pass;
+        final String detail;
+        if (!scenario.usesTools()) {
+            final long logs = count(storage, new ItemStack(Blocks.log, 1, 0));
+            final long sticks = countInv(sender, new ItemStack(Items.stick));
+            final long planks = countInv(sender, new ItemStack(Blocks.planks, 1, 0));
+            pass = sticks >= 16 && planks == 0 && logs < 64;
+            detail = "invStick=" + sticks + " invPlanks=" + planks + " log=" + logs;
+        } else {
+            final long plates = countOre(sender, "plateIron");
+            final long screws = countOre(sender, "screwIron");
+            final long middle = countOre(sender, "stickIron") + countOre(sender, "boltIron");
+            final long ingots = count(storage, new ItemStack(Items.iron_ingot));
+            final StringBuilder tools = new StringBuilder();
+            int toolCount = 0;
+            for (IAEItemStack ais : storage.getStorageList()) {
+                toolCount += describeTool(tools, "ME", ais.getItemStack());
+            }
+            for (ItemStack s : ((EntityPlayer) sender).inventory.mainInventory) {
+                toolCount += describeTool(tools, "背包", s);
+            }
+            pass = plates >= 4 && screws >= 8 && middle == 0 && ingots < 64 && toolCount == 3;
+            detail = "invPlate=" + plates + " invScrew=" + screws + " invMiddle=" + middle + " ingot=" + ingots
+                    + " tools=[" + tools + "]";
+        }
         say(
                 sender,
-                "AUTOTEST RESULT " + (pass ? "PASS" : "FAIL")
-                        + " requests="
-                        + requests
-                        + " invStick="
-                        + sticks
-                        + " invPlanks="
-                        + planks
-                        + " log="
-                        + logs);
+                "AUTOTEST RESULT " + (pass && errors == 0 ? "PASS" : "FAIL") + " " + scenario + " requests=" + requests
+                        + " errors=" + errors + " " + detail);
+    }
+
+    private static int describeTool(StringBuilder sb, String where, ItemStack s) {
+        if (s == null || s.getItem() != TestScenario.gtTool(TestScenario.FILE).getItem()) return 0;
+        sb.append(where).append(':').append(s.getItemDamage()).append(" 损耗=")
+                .append(s.hasTagCompound() ? s.getTagCompound().getCompoundTag("GT.ToolStats").getLong("Damage") : -1)
+                .append("; ");
+        return s.stackSize;
+    }
+
+    private static long countOre(ICommandSender sender, String name) {
+        long n = 0;
+        for (ItemStack s : ((EntityPlayer) sender).inventory.mainInventory) {
+            if (s == null) continue;
+            for (int id : OreDictionary.getOreIDs(s)) {
+                if (name.equals(OreDictionary.getOreName(id))) {
+                    n += s.stackSize;
+                    break;
+                }
+            }
+        }
+        return n;
     }
 
     private static void later(int ticks, Runnable task) {

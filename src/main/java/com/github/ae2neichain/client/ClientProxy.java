@@ -4,6 +4,7 @@ import net.minecraftforge.common.MinecraftForge;
 
 import com.github.ae2neichain.CommonProxy;
 import com.github.ae2neichain.debug.DebugLog;
+import com.github.ae2neichain.debug.TestScenario;
 import com.github.ae2neichain.network.PacketChainCraftResult;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -46,7 +47,7 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void onRunChainTest() {
-        ChainTestRunner.INSTANCE.arm();
+    public void onRunChainTest(String scenario) {
+        ChainTestRunner.INSTANCE.arm(TestScenario.valueOf(scenario));
     }
 }

@@ -8,9 +8,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.oredict.OreDictionary;
 
 import com.github.ae2neichain.debug.DebugLog;
+import com.github.ae2neichain.debug.TestScenario;
 
 import codechicken.nei.ItemStackSet;
 import codechicken.nei.NEIClientUtils;
@@ -27,13 +30,17 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
- * 调试自测：收到服务端 PacketRunChainTest 后，在下一次打开的合成终端中以 NEI 合成链 API 执行 “原木 → 木板 → 木棍” 两级合成链（等同于在书签组上按
+ * 调试自测：收到服务端 PacketRunChainTest 后，在下一次打开的合成终端中以 NEI 合成链 API 执行该场景（见 TestScenario）的合成链（等同于在书签组上按
  * Ctrl+Shift+合成键），结束后关闭界面并请求服务端输出 report。
  */
 public final class ChainTestRunner {
 
     public static final ChainTestRunner INSTANCE = new ChainTestRunner();
     private static final long TARGET_STICKS = 16;
+    private static final long TARGET_PLATES = 4;
+    private static final long TARGET_SCREWS = 8;
+
+    private TestScenario scenario;
 
     private boolean armed;
     private boolean running;
@@ -44,11 +51,12 @@ public final class ChainTestRunner {
 
     private ChainTestRunner() {}
 
-    public void arm() {
+    public void arm(TestScenario next) {
+        scenario = next;
         armed = true;
         running = false;
         armedTicks = openTicks = runTicks = idleTicks = 0;
-        DebugLog.log("CHAINTEST armed");
+        DebugLog.log("CHAINTEST armed " + next);
     }
 
     @SubscribeEvent
@@ -59,8 +67,7 @@ public final class ChainTestRunner {
         if (armed) {
             if (++armedTicks > 1200) {
                 armed = false;
-                DebugLog.log("CHAINTEST FAIL: 60 秒内没有打开合成终端");
-                AutoTest.INSTANCE.onChainTestFinished();
+                fail("60 秒内没有打开合成终端", null);
                 return;
             }
             if (MeInventory.isCraftingTerminal(mc.currentScreen) && ClientState.serverSupported) {
@@ -82,7 +89,7 @@ public final class ChainTestRunner {
             DebugLog.log("CHAINTEST finished after " + runTicks + " ticks");
             if (mc.thePlayer != null) {
                 mc.thePlayer.closeScreen();
-                mc.thePlayer.sendChatMessage("/ae2neichain report final");
+                mc.thePlayer.sendChatMessage("/ae2neichain report final " + scenario);
             }
             AutoTest.INSTANCE.onChainTestFinished();
         }
@@ -90,37 +97,67 @@ public final class ChainTestRunner {
 
     private void start(GuiContainer gui) {
         try {
-            final ItemStack log = new ItemStack(Blocks.log, 1, 0);
-            final ItemStack planks = new ItemStack(Blocks.planks, 1, 0);
-            final ItemStack stick = new ItemStack(Items.stick, 1, 0);
-
-            final Recipe planksRecipe = findCraftingRecipe(planks, log);
-            final Recipe stickRecipe = findCraftingRecipe(stick, planks);
-            if (planksRecipe == null || stickRecipe == null) {
-                DebugLog.log("CHAINTEST FAIL: 找不到配方 planks=" + planksRecipe + " stick=" + stickRecipe);
-                AutoTest.INSTANCE.onChainTestFinished();
-                return;
-            }
-
-            final long stickPerCraft = Math.max(1, stickRecipe.getResult().stackSize);
-            final List<BookmarkItem> items = new ArrayList<>();
-            addRecipe(items, stickRecipe, (TARGET_STICKS + stickPerCraft - 1) / stickPerCraft);
-            addRecipe(items, planksRecipe, 1);
-
-            final RecipeChainMath math = RecipeChainMath.of(items, Collections.emptySet());
-            DebugLog.log(
-                    "CHAINTEST start: target sticks=" + TARGET_STICKS
-                            + " stickRecipe="
-                            + describe(stickRecipe)
-                            + " planksRecipe="
-                            + describe(planksRecipe));
-            AutoCraftingManager.runProcessing(math);
+            final List<BookmarkItem> items = scenario.usesTools() ? toolChain() : woodChain();
+            if (items == null) return;
+            AutoCraftingManager.runProcessing(RecipeChainMath.of(items, Collections.emptySet()));
             running = true;
             runTicks = idleTicks = 0;
         } catch (Throwable t) {
-            DebugLog.error("CHAINTEST FAIL: 启动异常", t);
-            AutoTest.INSTANCE.onChainTestFinished();
+            fail("启动异常", t);
         }
+    }
+
+    private void fail(String reason, Throwable t) {
+        if (t != null) DebugLog.error("CHAINTEST " + scenario, t);
+        DebugLog.log("AUTOTEST RESULT FAIL " + scenario + " " + reason);
+        AutoTest.INSTANCE.onChainTestFinished();
+    }
+
+    private List<BookmarkItem> woodChain() {
+        final ItemStack log = new ItemStack(Blocks.log, 1, 0);
+        final ItemStack planks = new ItemStack(Blocks.planks, 1, 0);
+        final List<BookmarkItem> items = new ArrayList<>();
+        final boolean ok = addStep(items, new ItemStack(Items.stick), planks, null, TARGET_STICKS)
+                && addStep(items, planks, log, null, 0);
+        return ok ? items : null;
+    }
+
+    private List<BookmarkItem> toolChain() {
+        final ItemStack ingot = new ItemStack(Items.iron_ingot);
+        final ItemStack plate = oreStack("plateIron");
+        final ItemStack rod = oreStack("stickIron");
+        final ItemStack bolt = oreStack("boltIron");
+        final ItemStack screw = oreStack("screwIron");
+        final ItemStack hammer = TestScenario.gtTool(TestScenario.HARD_HAMMER);
+        final ItemStack file = TestScenario.gtTool(TestScenario.FILE);
+        final ItemStack saw = TestScenario.gtTool(TestScenario.SAW);
+        final List<BookmarkItem> items = new ArrayList<>();
+        final boolean ok = addStep(items, plate, ingot, hammer, TARGET_PLATES)
+                && addStep(items, screw, bolt, file, TARGET_SCREWS)
+                && addStep(items, bolt, rod, saw, 0)
+                && addStep(items, rod, ingot, file, 0);
+        return ok ? items : null;
+    }
+
+    private static ItemStack oreStack(String name) {
+        final List<ItemStack> ores = OreDictionary.getOres(name);
+        for (ItemStack is : ores) {
+            if (String.valueOf(Item.itemRegistry.getNameForObject(is.getItem())).startsWith("gregtech:")) return is.copy();
+        }
+        return ores.get(0).copy();
+    }
+
+    /** 把一步配方加进书签链；target 为 0 表示中间产物。 */
+    private boolean addStep(List<BookmarkItem> items, ItemStack result, ItemStack input, ItemStack tool, long target) {
+        final Recipe recipe = findCraftingRecipe(result, input, tool);
+        if (recipe == null) {
+            fail("找不到配方: " + result.getDisplayName() + " <- " + input.getDisplayName(), null);
+            return false;
+        }
+        final long perCraft = Math.max(1, recipe.getResult().stackSize);
+        DebugLog.log("CHAINTEST recipe " + describe(recipe));
+        addRecipe(items, recipe, target == 0 ? 1 : (target + perCraft - 1) / perCraft);
+        return true;
     }
 
     private static String describe(Recipe recipe) {
@@ -147,8 +184,8 @@ public final class ChainTestRunner {
         }
     }
 
-    /** 找一个“工作台合成”配方：产物与 result 相同，且所有材料格的候选都包含 input。 */
-    private static Recipe findCraftingRecipe(ItemStack result, ItemStack input) {
+    /** 找一个“工作台合成”配方：产物与 result 相同，材料格只接受 input 或 tool（给了 tool 时两者都要出现）。 */
+    private static Recipe findCraftingRecipe(ItemStack result, ItemStack input, ItemStack tool) {
         for (ICraftingHandler handler : GuiCraftingRecipe.getCraftingHandlers("item", result)) {
             if (!"crafting".equals(handler.getOverlayIdentifier())) continue;
             for (int i = 0; i < handler.numRecipes(); i++) {
@@ -156,14 +193,15 @@ public final class ChainTestRunner {
                 if (res == null || !NEIClientUtils.areStacksSameTypeCraftingWithNBT(res.item, result)) continue;
                 final List<PositionedStack> ingredients = handler.getIngredientStacks(i);
                 if (ingredients == null || ingredients.isEmpty()) continue;
-                boolean ok = true;
+                int inputs = 0;
+                int tools = 0;
                 for (PositionedStack ps : ingredients) {
-                    if (!ps.contains(input)) {
-                        ok = false;
-                        break;
-                    }
+                    if (ps.contains(input)) inputs++;
+                    else if (tool != null && ps.contains(tool)) tools++;
                 }
-                if (ok) return Recipe.of(handler, i);
+                if (inputs > 0 && inputs + tools == ingredients.size() && (tool == null || tools == 1)) {
+                    return Recipe.of(handler, i);
+                }
             }
         }
         return null;

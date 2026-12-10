@@ -37,11 +37,11 @@ pwsh scripts/deploy.ps1 -Debug
 pwsh scripts/autotest.ps1
 ```
 
-流程：构建 → 部署（`autoTest=true`）→ 启动实例 → 自动新建创造超平坦世界 `ae2neichain-autotest` → `/ae2neichain e2e`（搭控制器+创造能源+驱动器+合成终端，存入 64 原木，打开终端）→ 用 NEI 合成链 API 执行「原木 → 木板 → 16 木棍」→ `report final` 判定 → 退出游戏。退出码 0 表示 PASS。全程无需鼠标键盘操作。
+流程：构建 → 部署（`autoTest=true`）→ 启动实例 → 自动新建创造超平坦世界 `ae2neichain-autotest` → 依次对每个场景执行 `/ae2neichain e2e <场景>`（搭控制器+创造能源+驱动器+合成终端，按场景放入材料，打开终端）→ 用 NEI 合成链 API 执行合成链 → `report final` 判定 → 退出游戏。场景：`WOOD`（原木 → 木板 → 16 木棍）、`GT_ME`（铁锭 → 4 铁板 + 8 铁螺丝，用锤、锉、锯，工具在 ME）、`GT_INV`（同上，工具在背包）。退出码 0 表示 `WOOD`、`GT_ME` 通过；`GT_INV` 是已知失败（[#4](https://github.com/rt-game-440/AE2-NEI-Chain/issues/4)），只报告结果。全程无需鼠标键盘操作。
 
 日志：`<实例>/.minecraft/logs/ae2neichain/yyyy-MM-dd HH-mm-ss.log`（仅 `debug=true` 时写入）。
 
-调试命令（`debug=true` 时注册，需 OP）：`/ae2neichain setup | open | e2e | report [final]`。
+调试命令（`debug=true` 时注册，需 OP）：`/ae2neichain setup | open | e2e [场景] | report [final 场景]`。
 
 ## 配置 `config/ae2neichain.cfg`
 
