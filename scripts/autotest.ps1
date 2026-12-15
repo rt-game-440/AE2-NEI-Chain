@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $Chains = 'WOOD', 'GT_ME', 'GT_INV', 'GT_BREAK', 'GT_FULL' # 跑合成链的场景，结束时聊天栏有汇总
-$Required = $Chains + 'NEE_ORDER' # 与 TestScenario 的枚举项一致
+$Required = $Chains + 'NEE_ORDER' + 'PLAYER_INV' # TestScenario 的枚举项，加上进世界后先打开玩家背包的检查
 $missing = $Required
 $instanceName = Split-Path -Leaf $Instance
 $logDir = Join-Path $Instance '.minecraft/logs/ae2neichain'

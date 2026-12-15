@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.github.ae2neichain.client.ChainSession;
-
 import com.github.ae2neichain.client.MeInventory;
 
 import codechicken.nei.ItemStackAmount;
@@ -20,7 +19,10 @@ import codechicken.nei.recipe.chain.RecipeChainMath;
 @Mixin(value = AutoCraftingManager.class, remap = false)
 public class MixinAutoCraftingManager {
 
-    @Inject(method = "getInventoryItems", at = @At("RETURN"))
+    /**
+     * NEI 2.8.177 及以前在这里统计界面库存；2.8.178 起此方法被删除，改由 {@link MixinItemStackAmount} 处理。 require = 0：找不到目标时跳过，不让游戏崩溃。
+     */
+    @Inject(method = "getInventoryItems", at = @At("RETURN"), require = 0)
     private static void ae2neichain$appendNetworkItems(GuiContainer guiContainer,
             CallbackInfoReturnable<ItemStackAmount> cir) {
         MeInventory.appendNetworkItems(guiContainer, cir.getReturnValue());

@@ -32,6 +32,8 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 /**
  * 调试自测：收到服务端 PacketRunChainTest 后，在下一次打开的合成终端中以 NEI 合成链 API 执行该场景（见 TestScenario）的合成链（等同于在书签组上按
  * Ctrl+Shift+合成键），结束后关闭界面并请求服务端输出 report。
+ * <p>
+ * 服务端没装本 mod 时（联机验收）由 AutoTest 直接调用 arm：此时合成链应当什么都不做，只要求过程中没有掉线。
  */
 public final class ChainTestRunner {
 
@@ -70,7 +72,7 @@ public final class ChainTestRunner {
                 fail("60 秒内没有打开合成终端", null);
                 return;
             }
-            if (MeInventory.isCraftingTerminal(mc.currentScreen) && ClientState.serverSupported) {
+            if (MeInventory.isCraftingTerminal(mc.currentScreen)) {
                 if (++openTicks >= 40) {
                     armed = false;
                     start((GuiContainer) mc.currentScreen);
@@ -89,7 +91,11 @@ public final class ChainTestRunner {
             DebugLog.log("CHAINTEST finished after " + runTicks + " ticks");
             if (mc.thePlayer != null) {
                 mc.thePlayer.closeScreen();
-                mc.thePlayer.sendChatMessage("/ae2neichain report final " + scenario);
+                if (ClientState.serverSupported) {
+                    mc.thePlayer.sendChatMessage("/ae2neichain report final " + scenario);
+                } else {
+                    DebugLog.log("AUTOTEST RESULT PASS " + scenario + " 服务端未装本 mod：发起合成链后仍在线");
+                }
             }
             AutoTest.INSTANCE.onChainTestFinished();
         }
@@ -97,17 +103,49 @@ public final class ChainTestRunner {
 
     private void start(GuiContainer gui) {
         try {
+            simulatePlayerInput();
             if (scenario == TestScenario.NEE_ORDER) {
                 NeeOrderTest.INSTANCE.start();
                 return;
             }
             final List<BookmarkItem> items = scenario.usesTools() ? toolChain() : woodChain();
             if (items == null) return;
+            logInventory(gui);
             AutoCraftingManager.runProcessing(RecipeChainMath.of(items, Collections.emptySet()));
             running = true;
             runTicks = idleTicks = 0;
         } catch (Throwable t) {
             fail("启动异常", t);
+        }
+    }
+
+    /** 记录开始瞬间客户端看到的背包与库存统计：合成链“什么都没做”时据此区分是没同步到还是没认出来。 */
+    private static void logInventory(GuiContainer gui) {
+        final StringBuilder bag = new StringBuilder();
+        final ItemStack[] inv = Minecraft.getMinecraft().thePlayer.inventory.mainInventory;
+        for (int i = 0; i < inv.length; i++) {
+            if (inv[i] == null || inv[i].getItem() == Item.getItemFromBlock(Blocks.dirt)) continue;
+            bag.append('@').append(i).append(' ').append(inv[i].getDisplayName()).append('x').append(inv[i].stackSize)
+                    .append("; ");
+        }
+        final StringBuilder counted = new StringBuilder();
+        for (ItemStack is : MeInventory.countItems(gui).values()) {
+            counted.append(is.getDisplayName()).append('x').append(is.stackSize).append("; ");
+        }
+        DebugLog.log("CHAINTEST 背包=[" + bag + "] 可用=[" + counted + "]");
+    }
+
+    /**
+     * 整合包自带的 Bogosorter 在客户端收到第一次键鼠输入前，让所有格子都“不可取出”。真实玩家要先动过鼠标键盘才能触发合成链；自测经 API
+     * 直接触发，窗口在后台时收不到任何输入，这里替它打开开关。
+     */
+    private static void simulatePlayerInput() {
+        try {
+            Class.forName("com.cleanroommc.bogosorter.ShortcutHandler").getField("SetCanTakeStack").setBoolean(null, true);
+        } catch (ClassNotFoundException e) {
+            // 没装 Bogosorter
+        } catch (ReflectiveOperationException e) {
+            DebugLog.error("CHAINTEST 打开 Bogosorter 取物开关失败", e);
         }
     }
 

@@ -23,6 +23,7 @@ public class LateMixinLoader implements ILateMixinLoader {
         if (FMLLaunchHandler.side().isClient() && loadedMods.contains("NotEnoughItems")
                 && loadedMods.contains("appliedenergistics2")) {
             mixins.add("MixinAutoCraftingManager");
+            mixins.add("MixinItemStackAmount");
         }
         return mixins;
     }

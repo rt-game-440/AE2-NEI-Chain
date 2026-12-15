@@ -16,6 +16,9 @@ public final class ModConfig {
     /** 全自动验收：启动后自动建测试世界、跑合成链自测、输出结果并退出游戏（需 debug=true）。 */
     public static boolean autoTest = false;
 
+    /** 联机验收：客户端由启动器直连独立服务端，autoTest 只等进服，不创建本地世界。 */
+    public static boolean autoTestRemote = false;
+
     private ModConfig() {}
 
     public static void load(File file) {
@@ -39,6 +42,11 @@ public final class ModConfig {
                 "general",
                 false,
                 "Debug only: create a test world, run the chain self-test, log PASS/FAIL and quit the game");
+        autoTestRemote = cfg.getBoolean(
+                "autoTestRemote",
+                "general",
+                false,
+                "Debug only: with autoTest, run the self-test on the server joined at launch instead of a new local world");
         if (cfg.hasChanged()) cfg.save();
     }
 }

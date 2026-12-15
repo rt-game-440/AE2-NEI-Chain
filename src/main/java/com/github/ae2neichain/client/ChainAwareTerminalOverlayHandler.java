@@ -20,7 +20,6 @@ import com.github.ae2neichain.network.PacketChainCraftResult;
 import codechicken.nei.NEIClientUtils;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.api.IOverlayHandler;
-import codechicken.nei.recipe.AutoCraftingManager;
 import codechicken.nei.recipe.GuiOverlayButton.ItemOverlayState;
 import codechicken.nei.recipe.IRecipeHandler;
 
@@ -80,8 +79,8 @@ public class ChainAwareTerminalOverlayHandler implements IOverlayHandler {
         if (!ClientState.serverSupported || !MeInventory.isCraftingTerminal(firstGui)) return false;
         final List<PositionedStack> ingredients = handler.getIngredientStacks(recipeIndex);
         if (ingredients == null || ingredients.isEmpty()) return false;
-        // getInventoryItems 已被 Mixin 扩展为“背包 + ME 网络”
-        final List<ItemStack> inventory = AutoCraftingManager.getInventoryItems(firstGui).values();
+        // 界面可取用的格子 + ME 网络
+        final List<ItemStack> inventory = MeInventory.countItems(firstGui).values();
         return hasAllIngredients(ingredients, inventory);
     }
 
@@ -183,7 +182,7 @@ public class ChainAwareTerminalOverlayHandler implements IOverlayHandler {
         if (stack == null) return 0;
         final ItemStack key = stack.copy();
         key.stackSize = 1;
-        return AutoCraftingManager.getInventoryItems(gui).getOrDefault(key, 0L);
+        return MeInventory.countItems(gui).getOrDefault(key, 0L);
     }
 
     /** 打包为 AE2 PacketNEIRecipe 同款格式；候选过多时逐步裁剪以满足包体上限。 */

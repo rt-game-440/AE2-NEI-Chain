@@ -11,6 +11,8 @@ import java.util.concurrent.TimeoutException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.inventory.Slot;
+import net.minecraft.inventory.SlotCrafting;
 import net.minecraft.item.ItemStack;
 
 import com.github.ae2neichain.debug.DebugLog;
@@ -61,6 +63,30 @@ public final class MeInventory {
             if (slot instanceof SlotCraftingTerm && !(slot instanceof SlotPatternTerm)) return true;
         }
         return false;
+    }
+
+    /**
+     * 统计“界面可取用的格子 + ME 网络”的物品数量。
+     * <p>
+     * 自己统计而不调用 NEI：NEI 2.8.178 删除了 {@code AutoCraftingManager.getInventoryItems}，换成 {@code ItemStackAmount.of(GuiContainer)}，
+     * 直接调用任何一个都只能兼容一半版本。格子筛选规则照搬两者（对照 NEI 2.8.178 的 {@code ItemStackAmount.of(GuiContainer)}）；2.8.178
+     * 另外计入的 {@code IItemsOutsideSlots} 物品不统计，AE2 终端没有实现这个接口。
+     */
+    public static ItemStackAmount countItems(GuiContainer gui) {
+        final ItemStackAmount amount = new ItemStackAmount();
+        // 调用方可能在 NEI 后台线程，异常若穿出会杀死合成链线程；格子统计失败时仍给出 ME 部分
+        try {
+            for (Object o : gui.inventorySlots.inventorySlots) {
+                final Slot slot = (Slot) o;
+                if (slot.getHasStack() && !(slot instanceof SlotCrafting) && slot.canTakeStack(gui.mc.thePlayer)) {
+                    amount.add(slot.getStack());
+                }
+            }
+        } catch (Exception | LinkageError e) {
+            DebugLog.error("统计终端格子物品时出错", e);
+        }
+        appendNetworkItems(gui, amount);
+        return amount;
     }
 
     /** 把终端中 ME 网络的物品数量累加进 NEI 的库存统计。 */

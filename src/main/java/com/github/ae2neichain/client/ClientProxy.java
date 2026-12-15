@@ -3,6 +3,7 @@ package com.github.ae2neichain.client;
 import net.minecraftforge.common.MinecraftForge;
 
 import com.github.ae2neichain.CommonProxy;
+import com.github.ae2neichain.NeiCompat;
 import com.github.ae2neichain.debug.DebugLog;
 import com.github.ae2neichain.debug.TestScenario;
 import com.github.ae2neichain.network.PacketChainCraftResult;
@@ -28,6 +29,7 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance().bus().register(AutoTest.INSTANCE);
         FMLCommonHandler.instance().bus().register(ChainSession.INSTANCE);
         FMLCommonHandler.instance().bus().register(MeInventory.INSTANCE);
+        NeiCompat.checkInventoryHook();
     }
 
     @SubscribeEvent

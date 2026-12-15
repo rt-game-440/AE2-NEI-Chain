@@ -2,6 +2,8 @@ package com.github.ae2neichain.debug;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import net.minecraft.block.Block;
 import net.minecraft.command.CommandBase;
@@ -22,6 +24,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.oredict.OreDictionary;
 
+import com.github.ae2neichain.NeiCompat;
 import com.github.ae2neichain.network.ChainNetwork;
 import com.github.ae2neichain.network.PacketRunChainTest;
 import com.github.ae2neichain.server.TerminalChainCrafter;
@@ -57,6 +60,8 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  * </ul>
  */
 public class DebugCommand extends CommandBase {
+
+    private static final Pattern CRAFTED = Pattern.compile(" crafted=(\\d+) ");
 
     private static int dim = Integer.MIN_VALUE;
     private static int cx, cy, cz; // 控制器坐标；线缆总线在 (cx-1, cy, cz)，终端朝西
@@ -304,20 +309,24 @@ public class DebugCommand extends CommandBase {
         }
         int requests = 0;
         int errors = 0;
+        int crafted = 0;
         synchronized (TerminalChainCrafter.RECENT) {
             for (String line : TerminalChainCrafter.RECENT) {
                 if (!line.startsWith("craft ")) continue;
                 requests++;
                 if (!line.contains("error=- ")) errors++;
+                final Matcher m = CRAFTED.matcher(line);
+                if (m.find()) crafted += Integer.parseInt(m.group(1));
             }
         }
+        final boolean batched = requestsBatched(requests, crafted);
         final boolean pass;
         final String detail;
         if (!scenario.usesTools()) {
             final long logs = count(storage, new ItemStack(Blocks.log, 1, 0));
             final long sticks = countInv(sender, new ItemStack(Items.stick));
             final long planks = countInv(sender, new ItemStack(Blocks.planks, 1, 0));
-            pass = sticks >= 16 && planks == 0 && logs < 64 && requests <= 4;
+            pass = sticks >= 16 && planks == 0 && logs < 64 && batched;
             detail = "invStick=" + sticks + " invPlanks=" + planks + " log=" + logs;
         } else {
             final long plates = countOre(sender, "plateIron");
@@ -354,14 +363,26 @@ public class DebugCommand extends CommandBase {
             final boolean products = scenario == TestScenario.GT_FULL
                     ? plates == 0 && screws == 0 && mePlates >= 4 && meScrews >= 8
                     : plates >= 4 && screws >= 8;
-            pass = products && middle == 0 && ingots < 64 && toolsKept && requests <= 4;
+            pass = products && middle == 0 && ingots < 64 && toolsKept && batched;
             detail = "invPlate=" + plates + " invScrew=" + screws + " mePlate=" + mePlates + " meScrew=" + meScrews
                     + " invMiddle=" + middle + " ingot=" + ingots + " ME工具=[" + meTools + "] 背包工具=[" + bagTools + "]";
         }
         say(
                 sender,
-                "AUTOTEST RESULT " + (pass && errors == 0 ? "PASS" : "FAIL") + " " + scenario + " requests=" + requests
+                "AUTOTEST RESULT " + (pass && errors == 0 ? "PASS" : "FAIL") + " " + scenario +  " requests=" + requests
+                        + " crafted=" + crafted
                         + " errors=" + errors + " " + detail);
+    }
+
+    /**
+     * 下单是否成批：用来确认合成链没有退化成逐个合成、也没有空跑的请求。
+     * <p>
+     * 旧版 NEI 每个配方一次最多下单 64 份，这几个场景 4 次请求以内。NEI 2.8.178 起默认按 CraftRampThrottle 限速（起步每秒 8 次合成、每 100ms
+     * 下单一次，服务器给了 autocraft-instant 权限的玩家除外），小场景几乎每次只合成 1~2 份，请求数接近总合成次数，这是 NEI 有意的限速；此时只要求每个请求至少合成
+     * 1 份（请求数不超过总合成次数）。
+     */
+    private static boolean requestsBatched(int requests, int crafted) {
+        return NeiCompat.throttlesAutocraft() ? requests <= crafted : requests <= 4;
     }
 
     private static boolean isTool(ItemStack s) {
